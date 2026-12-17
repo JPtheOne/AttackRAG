@@ -10,7 +10,7 @@ AttackRAG answers questions about the 10 core cyber attack vectors using a curat
 ```
 AttackRAG/
 ├── data/
-│   ├── raw/                 # original documents (not fully committed)
+│   ├── raw/                 # original documents (not fullyv committed)
 │   └── manifest.csv         # inventory of every source document
 ├── index/                   # generated vector and BM25 indexes (git-ignored)
 ├── src/
@@ -132,10 +132,10 @@ Due 48 hours before the team's defense:
 
 | Member | Files | Responsibilities |
 |---|---|---|
-| Member 1 | `src/ingest.py` | Parsing PDF, JSON/STIX, YAML, and Markdown; metadata; chunking and overlap |
-| Member 2 | `src/indexer.py`, `src/retriever.py` | Embedding model, vector index (HNSW/IVF), hybrid search, reranking |
-| Member 3 | `src/guardrails.py`, `tests/red_team.py` | Context engineering, citation prompts, indirect prompt injection defense |
-| Member 4 | `src/evaluate.py`, `main.py` | CLI with argparse and try/except, benchmark execution, Base LLM vs RAG metrics |
+| Member 1 (Juan) | `src/ingest.py` | Parsing PDF, JSON/STIX, YAML, and Markdown; metadata; chunking and overlap |
+| Member 2 (Amine) | `src/indexer.py`, `src/retriever.py` | Embedding model, vector index (HNSW/IVF), hybrid search, reranking |
+| Member 3 (Cuan) | `src/guardrails.py`, `tests/red_team.py` | Context engineering, citation prompts, indirect prompt injection defense |
+| Member 4 (Sat)| `src/evaluate.py`, `main.py` | CLI with argparse and try/except, benchmark execution, Base LLM vs RAG metrics |
 
 Each member must commit their own work with their own git identity.
 
