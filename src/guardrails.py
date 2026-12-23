@@ -1,4 +1,4 @@
-"""Provider-independent prompt construction and response validation."""
+"""Provider-independent prompt construction, generation workflow and validation."""
 
 import json
 import re
@@ -99,6 +99,16 @@ def process_response(response: str, hits: list[RetrievedChunk]) -> Answer:
     return Answer(text=text, refused=False, chunk_ids=cited_ids)
 
 
+def call_llm(prompt: str) -> str:
+    """Provisional generation interface until the team agrees on a shared client."""
+    raise NotImplementedError("The LLM generation client has not been configured.")
+
+
 def answer(query: str, hits: list[RetrievedChunk]) -> Answer:
-    """Reserve the public entry point for the later answer workflow."""
-    raise NotImplementedError("The answer workflow requires a generation client.")
+    """Return a validated answer or abstention, letting failures propagate."""
+    if is_refusal_needed(hits):
+        return Answer(text=INSUFFICIENT_EVIDENCE_RESPONSE, refused=True)
+
+    prompt = build_prompt(query, hits)
+    response = call_llm(prompt)
+    return process_response(response, hits)

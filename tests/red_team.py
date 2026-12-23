@@ -4,15 +4,17 @@ import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 from src.guardrails import (
     INSUFFICIENT_EVIDENCE_RESPONSE,
     ResponseValidationError,
+    answer,
     build_prompt,
     is_refusal_needed,
     process_response,
 )
-from src.models import RetrievedChunk, load_chunks
+from src.models import Answer, RetrievedChunk, load_chunks
 
 
 class GuardrailsTests(unittest.TestCase):
@@ -177,3 +179,63 @@ class ResponseProcessingTests(unittest.TestCase):
     def test_citations_without_answer_text_raise_validation_error(self):
         with self.assertRaisesRegex(ResponseValidationError, "without answer text"):
             process_response(f"[{self.first_id}]", self.hits)
+
+
+class AnswerWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture_path = Path(__file__).parent / "fixtures" / "sample_chunks.jsonl"
+        chunk = load_chunks(fixture_path)[1]
+        cls.hits = [RetrievedChunk(chunk=chunk, score=0.0)]
+        cls.chunk_id = chunk.chunk_id
+        cls.query = "How did the operators use double extortion?"
+
+    def test_empty_retrieval_refuses_without_calling_generation(self):
+        with patch("src.guardrails.call_llm", autospec=True) as generate:
+            result = answer(self.query, [])
+
+        generate.assert_not_called()
+        self.assertEqual(result, Answer(INSUFFICIENT_EVIDENCE_RESPONSE, True, []))
+
+    def test_valid_response_returns_cited_answer_and_sends_exact_prompt(self):
+        text = f"The operators threatened to publish exfiltrated data [{self.chunk_id}]."
+        with patch("src.guardrails.call_llm", autospec=True, return_value=text) as generate:
+            result = answer(self.query, self.hits)
+
+        generate.assert_called_once_with(build_prompt(self.query, self.hits))
+        self.assertEqual(result, Answer(text, False, [self.chunk_id]))
+
+    def test_explicit_insufficient_evidence_returns_refusal(self):
+        with patch("src.guardrails.call_llm", return_value=INSUFFICIENT_EVIDENCE_RESPONSE):
+            result = answer("How much was the ransom demand?", self.hits)
+
+        self.assertEqual(result, Answer(INSUFFICIENT_EVIDENCE_RESPONSE, True, []))
+
+    def test_fabricated_citation_propagates_validation_error(self):
+        with patch("src.guardrails.call_llm", return_value="The operators exfiltrated data [fake]."):
+            with self.assertRaisesRegex(ResponseValidationError, "unknown chunk IDs"):
+                answer(self.query, self.hits)
+
+    def test_missing_citation_propagates_validation_error(self):
+        with patch("src.guardrails.call_llm", return_value="The operators exfiltrated data."):
+            with self.assertRaisesRegex(ResponseValidationError, "no citations"):
+                answer(self.query, self.hits)
+
+    def test_malformed_response_propagates_validation_error(self):
+        for response in (None, "   ", "The operators exfiltrated data [unclosed"):
+            with self.subTest(response=response):
+                with patch("src.guardrails.call_llm", return_value=response):
+                    with self.assertRaises(ResponseValidationError):
+                        answer(self.query, self.hits)
+
+    def test_generation_failure_propagates_original_exception(self):
+        failure = TimeoutError("Generation timed out.")
+        with patch("src.guardrails.call_llm", side_effect=failure):
+            with self.assertRaises(TimeoutError) as raised:
+                answer(self.query, self.hits)
+
+        self.assertIs(raised.exception, failure)
+
+    def test_unconfigured_generation_client_raises(self):
+        with self.assertRaisesRegex(NotImplementedError, "has not been configured"):
+            answer(self.query, self.hits)
