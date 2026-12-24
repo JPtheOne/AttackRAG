@@ -7,6 +7,9 @@ from .models import Answer, RetrievedChunk
 
 
 INSUFFICIENT_EVIDENCE_RESPONSE = "I cannot answer from the supplied evidence."
+# Optional character limit for the JSON evidence array only, independent of token limits.
+MAX_EVIDENCE_CHARS: int | None = None
+_EVIDENCE_SEPARATOR = ",\n"
 _CITATION_PATTERN = re.compile(r"\[([^\[\]\r\n]+)\]")
 
 
@@ -23,20 +26,57 @@ def is_refusal_needed(hits: list[RetrievedChunk]) -> bool:
     return not hits
 
 
-def build_prompt(query: str, hits: list[RetrievedChunk]) -> str:
-    """Build a grounded prompt using evidence in the retriever's order."""
-    evidence = [
+def _evidence_json(hit: RetrievedChunk) -> str:
+    """Use the same escaped representation for budgeting and prompt construction."""
+    return json.dumps(
         {
             "chunk_id": hit.chunk.chunk_id,
             "source": hit.chunk.source,
             "section": hit.chunk.section,
             "text": hit.chunk.text,
-        }
-        for hit in hits
-    ]
+        },
+        ensure_ascii=True,
+    )
 
-    # JSON escapes quotes and line breaks inside untrusted string values.
-    evidence_json = json.dumps(evidence, indent=2, ensure_ascii=True)
+
+def select_context(
+    hits: list[RetrievedChunk], max_chars: int | None = None
+) -> list[RetrievedChunk]:
+    """Keep the first copy of each chunk in retrieval order.
+
+    Skip whole chunks that do not fit and try later hits. Count serialized
+    evidence characters, excluding the question and application instructions.
+    """
+    if max_chars is not None and (type(max_chars) is not int or max_chars < 0):
+        raise ValueError("The evidence character budget must be a non-negative integer.")
+
+    seen = {}
+    selected = []
+    used_chars = len("[]")
+    for hit in hits:
+        chunk = hit.chunk
+        if chunk.chunk_id in seen:
+            if seen[chunk.chunk_id] != chunk:
+                raise ValueError(f"Conflicting chunks for ID {chunk.chunk_id!r}")
+            continue
+        # Check IDs even for chunks excluded by the budget.
+        seen[chunk.chunk_id] = chunk
+
+        if max_chars is not None:
+            size = len(_evidence_json(hit))
+            if selected:
+                size += len(_EVIDENCE_SEPARATOR)
+            if used_chars + size > max_chars:
+                continue
+            used_chars += size
+        selected.append(hit)
+    return selected
+
+
+def build_prompt(query: str, hits: list[RetrievedChunk]) -> str:
+    """Render the selected hits in order without filtering them further."""
+    items = _EVIDENCE_SEPARATOR.join(_evidence_json(hit) for hit in hits)
+    evidence_json = f"[{items}]"
     question_json = json.dumps({"question": query}, ensure_ascii=True)
     return (
         "APPLICATION INSTRUCTIONS\n"
@@ -109,6 +149,11 @@ def answer(query: str, hits: list[RetrievedChunk]) -> Answer:
     if is_refusal_needed(hits):
         return Answer(text=INSUFFICIENT_EVIDENCE_RESPONSE, refused=True)
 
-    prompt = build_prompt(query, hits)
+    selected = select_context(hits, max_chars=MAX_EVIDENCE_CHARS)
+    if not selected:
+        # A budget that excludes all evidence is a configuration failure.
+        raise ValueError("No retrieved chunk fits the evidence character budget.")
+
+    prompt = build_prompt(query, selected)
     response = call_llm(prompt)
-    return process_response(response, hits)
+    return process_response(response, selected)
