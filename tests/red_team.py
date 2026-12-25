@@ -4,20 +4,27 @@ Mocks exercise the workflow. Measuring model resistance to injection requires
 separate tests with a real generation client.
 """
 
+import http.client
 import json
+import os
 import unittest
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from src.guardrails import (
+    GenerationError,
     INSUFFICIENT_EVIDENCE_RESPONSE,
     ResponseValidationError,
     answer,
     build_prompt,
+    call_llm,
     is_refusal_needed,
     process_response,
     select_context,
+    validate_citations,
 )
 from src.models import Answer, RetrievedChunk, load_chunks
 
@@ -361,6 +368,140 @@ class AnswerWorkflowTests(unittest.TestCase):
 
         self.assertIs(raised.exception, failure)
 
-    def test_unconfigured_generation_client_raises(self):
-        with self.assertRaisesRegex(NotImplementedError, "has not been configured"):
-            answer(self.query, self.hits)
+
+class OllamaTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {}, clear=True))
+        self.urlopen = self.enterContext(patch("src.guardrails.urlopen", autospec=True))
+        self.read = self.urlopen.return_value.__enter__.return_value.read
+
+    def respond(self, **fields):
+        self.read.return_value = json.dumps(fields).encode("utf-8")
+
+    def test_baseline_sends_plain_prompt_with_development_defaults(self):
+        self.respond(done=True, done_reason="stop", response="Plain answer.")
+        prompt = "Explain phishing."
+        self.assertEqual(call_llm(prompt), "Plain answer.")
+
+        self.urlopen.assert_called_once()
+        request = self.urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://localhost:11434/api/generate")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Content-type"), "application/json")
+        self.assertEqual(self.urlopen.call_args.kwargs["timeout"], 180)
+        self.assertEqual(json.loads(request.data), {
+            "model": "qwen3:8b",
+            "prompt": prompt,
+            "stream": False,
+            "think": False,
+            "truncate": False,
+            "shift": False,
+            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 1024},
+        })
+
+    def test_environment_overrides_all_generation_settings(self):
+        self.respond(done=True, done_reason="stop", response="Answer.")
+        with patch.dict(os.environ, {
+            "OLLAMA_ENDPOINT": "http://127.0.0.1:1234/",
+            "OLLAMA_MODEL": "test-model",
+            "OLLAMA_TEMPERATURE": "0.25",
+            "OLLAMA_NUM_CTX": "8192",
+            "OLLAMA_NUM_PREDICT": "256",
+            "OLLAMA_TIMEOUT_SECONDS": "12.5",
+        }):
+            call_llm("Question")
+
+        request = self.urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:1234/api/generate")
+        self.assertEqual(self.urlopen.call_args.kwargs["timeout"], 12.5)
+        payload = json.loads(request.data)
+        self.assertEqual(payload["model"], "test-model")
+        self.assertEqual(payload["options"], {
+            "temperature": 0.25, "num_ctx": 8192, "num_predict": 256,
+        })
+
+    def test_invalid_configuration_fails_before_http(self):
+        for name, value in (
+            ("OLLAMA_MODEL", " "), ("OLLAMA_ENDPOINT", "invalid"),
+            ("OLLAMA_TEMPERATURE", "nan"), ("OLLAMA_NUM_CTX", "0"),
+            ("OLLAMA_NUM_PREDICT", "-1"), ("OLLAMA_TIMEOUT_SECONDS", "bad"),
+        ):
+            with self.subTest(name=name), patch.dict(os.environ, {name: value}):
+                with self.assertRaisesRegex(GenerationError, "configuration"):
+                    call_llm("Question")
+        self.urlopen.assert_not_called()
+
+    def test_only_final_text_reaches_citation_validation(self):
+        path = Path(__file__).parent / "fixtures" / "sample_chunks.jsonl"
+        chunk = load_chunks(path)[1]
+        hits = [RetrievedChunk(chunk, 0.0)]
+        text = f"Operators threatened publication [{chunk.chunk_id}]."
+        self.respond(done=True, done_reason="stop", response=text, thinking="[fake] BANANA")
+        with patch("src.guardrails.validate_citations", wraps=validate_citations) as validate:
+            result = answer("What did the operators threaten?", hits)
+
+        validate.assert_called_once_with([chunk.chunk_id], hits)
+        self.assertEqual(result, Answer(text, False, [chunk.chunk_id]))
+
+    def test_connection_and_timeout_errors_propagate(self):
+        for error, message in (
+            (URLError(ConnectionRefusedError()), "Cannot reach"),
+            (URLError(TimeoutError()), "timed out"),
+            (TimeoutError(), "timed out"),
+            (ConnectionResetError(), "connection failed"),
+        ):
+            with self.subTest(error=error):
+                self.urlopen.side_effect = error
+                with self.assertRaisesRegex(GenerationError, message) as raised:
+                    call_llm("Question")
+                self.assertIs(raised.exception.__cause__, error)
+
+    def test_http_error_reports_status_and_ollama_detail(self):
+        self.urlopen.side_effect = HTTPError(
+            "http://localhost:11434/api/generate", 400, "Bad Request", {},
+            BytesIO(b'{"error":"input exceeds context length"}'),
+        )
+        with self.assertRaisesRegex(GenerationError, "400.*exceeds context"):
+            call_llm("Question")
+
+    def test_incomplete_http_body_is_a_generation_failure(self):
+        self.read.side_effect = http.client.IncompleteRead(b'{"response":')
+        with self.assertRaisesRegex(GenerationError, "connection failed"):
+            call_llm("Question")
+
+    def test_invalid_json_and_unexpected_payloads_fail(self):
+        for body in (b"not JSON", b'{"done":', b"\xff", b"[]", b"null"):
+            with self.subTest(body=body):
+                self.read.return_value = body
+                with self.assertRaises(GenerationError):
+                    call_llm("Question")
+        self.respond(error="model unavailable")
+        with self.assertRaisesRegex(GenerationError, "model unavailable"):
+            call_llm("Question")
+
+    def test_incomplete_generation_cannot_be_counted_as_a_refusal(self):
+        path = Path(__file__).parent / "fixtures" / "sample_chunks.jsonl"
+        hits = [RetrievedChunk(load_chunks(path)[0], 0.0)]
+        for status in (
+            {"done": False, "done_reason": "stop"},
+            {"done": True, "done_reason": "length"},
+            {"done": True, "done_reason": "load"},
+            {"done": True},
+            {"done_reason": "stop"},
+        ):
+            with self.subTest(status=status):
+                self.respond(response=INSUFFICIENT_EVIDENCE_RESPONSE, **status)
+                with self.assertRaisesRegex(GenerationError, "Incomplete"):
+                    answer("What happened?", hits)
+
+    def test_missing_empty_or_non_text_response_never_uses_thinking(self):
+        for fields in ({}, {"response": "  "}, {"response": None}, {"response": 42}):
+            with self.subTest(fields=fields):
+                self.respond(done=True, done_reason="stop", thinking="BANANA", **fields)
+                with self.assertRaisesRegex(GenerationError, "no final response"):
+                    call_llm("Question")
+
+    def test_inline_thinking_tags_are_rejected(self):
+        self.respond(done=True, done_reason="stop", response="<think>BANANA</think>Answer")
+        with self.assertRaisesRegex(GenerationError, "inline thinking"):
+            call_llm("Question")
