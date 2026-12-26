@@ -1,0 +1,30 @@
+{
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "totalResults": 2,
+  "vulnerabilities": [
+    {
+      "cve": {
+        "id": "CVE-2026-0001",
+        "published": "2026-01-02T10:00:00.000",
+        "descriptions": [
+          {"lang": "es", "value": "Descripción de ejemplo en español."},
+          {"lang": "en", "value": "SYNTHETIC EXAMPLE. Authentication bypass in ExampleVPN 1.0 to 1.4."}
+        ],
+        "metrics": {
+          "cvssMetricV31": [{"cvssData": {"version": "3.1", "baseScore": 9.8, "baseSeverity": "CRITICAL"}}]
+        }
+      }
+    },
+    {
+      "cve": {
+        "id": "CVE-2026-0002",
+        "published": "2026-01-03T10:00:00.000",
+        "descriptions": [
+          {"lang": "en", "value": "SYNTHETIC EXAMPLE. Information disclosure in ExampleMail, not yet scored."}
+        ],
+        "metrics": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+# Ingestion (Member 1)
+pymupdf==2.3
+pyyaml==6.0.5
+beautifulsoup4==4.15.0
+
+# Indexing and retrieval (Member 2)
+sentence-transformers
+faiss-cpu
+rank-bm25
+
+# Evaluation (Member 4)
+ragas
+pandas
+
+# Tests
+pytest==9.2.0

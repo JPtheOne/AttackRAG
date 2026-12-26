@@ -1,0 +1,7 @@
+file,format,category,year,url,license,notes
+example_incident.md,md,phishing,2026,https://example.org/incident,CC BY 4.0,synthetic test file
+example_advisory.html,html,edge-device,2026,https://example.org/advisory,CC BY 4.0,synthetic test file
+example_sigma_rules.yml,yaml,detection,2025,https://example.org/sigma,DRL 1.1,synthetic test file
+example_attack_stix.json,json,attack-framework,2025,https://example.org/attack,Example license,synthetic test file
+example_kev.json,json,vulnerability,2026,https://example.org/kev,Public domain,synthetic test file
+example_nvd.json,json,vulnerability,2026,https://example.org/nvd,Public domain,synthetic test file
