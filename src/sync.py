@@ -80,15 +80,18 @@ class DriveFolder:
 
     def list_files(self) -> list[tuple[str, str]]:
         """(name, drive_id) of every file directly inside the folder."""
-        with urllib.request.urlopen(FOLDER_URL.format(id=self.folder_id), timeout=TIMEOUT) as response:
-            files = parse_folder_page(response.read().decode("utf-8"))
+        def read_page() -> str:
+            with urllib.request.urlopen(FOLDER_URL.format(id=self.folder_id), timeout=TIMEOUT) as response:
+                return response.read().decode("utf-8")
+
+        files = parse_folder_page(_retry(read_page))
         if not files:
             raise SyncError("The Drive folder looks empty. Is it still shared as 'anyone with the link'?")
         return files
 
     def stat(self, drive_id: str) -> RemoteFile:
         """Size and modification date, without downloading the file."""
-        with self._open(drive_id, "bytes=0-0") as response:
+        with _retry(lambda: self._open(drive_id, "bytes=0-0")) as response:
             if response.status == 206:
                 size = int(response.headers["Content-Range"].rsplit("/", 1)[1])
             else:
@@ -125,6 +128,17 @@ class DriveFolder:
             response.close()
             raise SyncError("Drive did not return the file (private, or download quota exceeded)")
         return response
+
+
+def _retry(action: Callable[[], Any]) -> Any:
+    """Run a network request again after a connection problem (DNS, timeout, dropped connection)."""
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            return action()
+        except OSError as exc:
+            if attempt == ATTEMPTS:
+                raise SyncError(f"could not reach Google Drive after {ATTEMPTS} attempts: {exc}") from exc
+            time.sleep(2 * attempt)
 
 
 def parse_folder_page(page: str) -> list[tuple[str, str]]:

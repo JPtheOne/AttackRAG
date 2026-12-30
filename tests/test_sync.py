@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 from pathlib import Path
 
@@ -244,3 +245,29 @@ def test_parse_folder_page() -> None:
 @pytest.mark.parametrize("year", ["verify", "Unknown", ""])
 def test_unconfirmed_year_is_omitted(year: str) -> None:
     assert "year" not in manifest_metadata({"file": "a.md", "year": year})
+
+
+def test_folder_listing_survives_a_short_network_drop(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = ('<a href="https://drive.google.com/file/d/abc1234567/view">'
+            '<div class="flip-entry-title">a.md</div></a>')
+    answers = [OSError("getaddrinfo failed"), io.BytesIO(page.encode())]
+
+    def urlopen(*args, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(sync_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(sync_module.time, "sleep", lambda seconds: None)
+    assert sync_module.DriveFolder().list_files() == [("a.md", "abc1234567")]
+
+
+def test_no_network_gives_a_clear_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def urlopen(*args, **kwargs):
+        raise OSError("getaddrinfo failed")
+
+    monkeypatch.setattr(sync_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(sync_module.time, "sleep", lambda seconds: None)
+    with pytest.raises(SyncError, match="could not reach Google Drive"):
+        sync_module.DriveFolder().list_files()
