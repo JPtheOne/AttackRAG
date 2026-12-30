@@ -33,6 +33,16 @@ def _identifiers(text):
     return {match.group().lower() for match in IDENTIFIER.finditer(text)}
 
 
+def _id_token(identifier):
+    return "id" + identifier.encode().hex()
+
+
+def _indexed_ids(text):
+    """A parent technique query may also retrieve its sub-techniques."""
+    identifiers = _identifiers(text)
+    return identifiers | {value.split(".")[0] for value in identifiers if "." in value}
+
+
 def _terms(text):
     """Keep whole identifiers alongside components for ordinary phrase searches."""
     words = re.findall(r"[^\W_]+(?:[-.][^\W_]+)*", text.casefold())
@@ -43,11 +53,7 @@ def _terms(text):
         if len(parts) > 1:
             # Encode punctuation so FTS5 treats the complete identifier as one token.
             tokens.append("compound" + word.encode().hex())
-    # A parent technique query may also retrieve its sub-techniques.
-    for identifier in _identifiers(text):
-        tokens.append("id" + identifier.encode().hex())
-        if "." in identifier:
-            tokens.append("id" + identifier.split(".")[0].encode().hex())
+    tokens.extend(_id_token(value) for value in sorted(_indexed_ids(text)))
     return tokens
 
 

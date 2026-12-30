@@ -11,7 +11,9 @@ import numpy as np
 from sentence_transformers import CrossEncoder
 from torch import nn
 
-from .indexer import DATABASE, EMBEDDER, _encode, _identifiers, _passage, _terms
+from .indexer import (
+    DATABASE, EMBEDDER, _encode, _identifiers, _id_token, _indexed_ids, _passage, _terms,
+)
 from .models import INDEX_DIR, Chunk, RetrievedChunk
 
 
@@ -36,13 +38,13 @@ def _dense_index(db, version):
     return dense
 
 
-def _shortlist(db, query, terms, dense, limit):
+def _shortlist(db, query, terms, identifiers, dense, limit):
     """Fuse the two rank lists, requiring an ID match for ID-specific questions."""
-    expression = " OR ".join(f'"{term}"' for term in terms)
-    identifiers = _identifiers(query)
+    keywords = " OR ".join(f'"{term}"' for term in terms)
+    expression = keywords
     if identifiers:
-        required = " OR ".join("id" + value.encode().hex() for value in sorted(identifiers))
-        expression = f"({required}) AND ({expression})"
+        required = " OR ".join(_id_token(value) for value in sorted(identifiers))
+        expression = f"({required}) AND ({keywords})"
 
     lexical_ids = [row for row, in db.execute(
         "SELECT rowid FROM lexical WHERE lexical MATCH ? ORDER BY rank, rowid LIMIT ?",
@@ -66,7 +68,39 @@ def _shortlist(db, query, terms, dense, limit):
     for ranking in (dense_ids, lexical_ids):
         for rank, row in enumerate(ranking, 1):
             fusion[row] = fusion.get(row, 0.0) + 1 / (60 + rank)
-    return sorted(fusion, key=lambda row: (-fusion[row], row))[:limit]
+    shortlist = sorted(fusion, key=lambda row: (-fusion[row], row))[:limit]
+    # A frequently mentioned ID can occupy the entire fused shortlist.
+    if len(identifiers) > 1:
+        for value in sorted(identifiers):
+            match = db.execute(
+                "SELECT rowid FROM lexical WHERE lexical MATCH ? ORDER BY rank, rowid LIMIT 1",
+                (f"{_id_token(value)} AND ({keywords})",),
+            ).fetchone()
+            if match and match[0] not in shortlist:
+                shortlist.append(match[0])
+    return shortlist
+
+
+def _top_hits(hits, identifiers, k):
+    """Reserve evidence for distinct requested IDs, then fill by relevance."""
+    ranked = sorted(hits, key=lambda hit: -hit.score)
+    if len(identifiers) < 2 or k == 1 or len(ranked) <= k:
+        return ranked[:k]
+
+    missing = identifiers.copy()
+    selected = set()
+    for hit in ranked:
+        covered = missing.intersection(_indexed_ids(_passage(hit.chunk)))
+        if covered:
+            selected.add(hit.chunk.chunk_id)
+            missing.difference_update(covered)
+        if not missing or len(selected) == k:
+            break
+    for hit in ranked:
+        if len(selected) == k:
+            break
+        selected.add(hit.chunk.chunk_id)
+    return [hit for hit in ranked if hit.chunk.chunk_id in selected]
 
 
 def retrieve(query: str, k: int = 5, index_dir: Path = INDEX_DIR) -> list[RetrievedChunk]:
@@ -75,6 +109,7 @@ def retrieve(query: str, k: int = 5, index_dir: Path = INDEX_DIR) -> list[Retrie
     Scores are ranking signals. Calibrate refusal thresholds on held-out queries.
     """
     query = query.strip()
+    identifiers = _identifiers(query)
     terms = list(dict.fromkeys(_terms(query)))
     if k <= 0 or not terms:
         return []
@@ -92,7 +127,7 @@ def retrieve(query: str, k: int = 5, index_dir: Path = INDEX_DIR) -> list[Retrie
         if dense is None:
             return []
         limit = min(dense.ntotal, max(20, 4 * k))
-        shortlist = _shortlist(db, query, terms, dense, limit)
+        shortlist = _shortlist(db, query, terms, identifiers, dense, limit)
         if not shortlist:
             return []
         chunks = []
@@ -103,4 +138,4 @@ def retrieve(query: str, k: int = 5, index_dir: Path = INDEX_DIR) -> list[Retrie
     pairs = [(query, _passage(chunk)) for chunk in chunks]
     scores = _reranker().predict(pairs, activation_fn=nn.Sigmoid(), show_progress_bar=False)
     hits = [RetrievedChunk(chunk, float(score)) for chunk, score in zip(chunks, scores, strict=True)]
-    return sorted(hits, key=lambda hit: -hit.score)[:k]
+    return _top_hits(hits, identifiers, k)
