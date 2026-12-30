@@ -1,2 +1,14 @@
 file,format,category,year,url,license,notes
 phishing_fbi_2026_01.pdf,pdf,phishing,2026,https://www.ic3.gov/AnnualReport/Reports/2025_IC3Report.pdf,verify (US government work),Drive: 2025_IC3Report.pdf; FBI IC3 2025 report
+ransomware_cisa_2026_01.pdf,pdf,ransomware,2026,https://www.cisa.gov/sites/default/files/2026-10/aa26-293a-stopransomware-safepay-ransomware-508c_0.pdf,verify (US government work),Drive: aa26-293a-stopransomware-safepay-ransomware-508c_0.pdf; SafePay AA26-293A
+ransomware_sophos_2026_01.pdf,pdf,ransomware,2026,https://assets.sophos.com/X24WTUEQ/at/jbww7pmb8n3gp99wr6hfq4/sophos-state-ransomware-report-2026.pdf,verify (Sophos terms),Drive: sophos-state-ransomware-report-2026.pdf
+ransomware_pysa_verify_01.pdf,pdf,ransomware,unknown,https://www.prodaft.com/uploads/files/file-7ad7b830384ad8e252c31e8a73573923a7cc15f5-pdf.pdf,verify (Prodaft terms),Drive: file-7ad7b830384ad8e252c31e8a73573923a7cc15f5-pdf.pdf; PYSA report published by Prodaft; year to confirm
+supply_chain_ncsc_verify_01.pdf,pdf,supply_chain,verify,https://www.ncsc.gov.uk/sites/default/files/documents/Threat-report-on-application-stores-web-v2.pdf,"verify (UK NCSC, likely OGL v3.0)",Drive: Threat-report-on-application-stores-web-v2.pdf
+ddos_cloudflare_2026_01.md,md,ddos,2026,https://blog.cloudflare.com/ddos-threat-report-2026-q3/,verify (Cloudflare terms),Drive: Cloudflare DDoS Threat Report 26.md; Q3 2026 edition
+general_mandiant_2026_01.pdf,pdf,general,2026,https://cloud.google.com/security/resources/m-trends,verify,Drive: m-trends-2026-en.pdf
+general_microsoft_2026_01.pdf,pdf,general,2026,https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/msc/documents/presentations/CSR/2026-Microsoft-Digital-Defense-Report.pdf,verify,Drive: Microsoft-Digital-Defense-Report-2026-v1.1.pdf
+general_verizon_2026_01.pdf,pdf,general,2026,https://www.verizon.com/business/resources/reports/2026-breach-impact-study-dbir.pdf,verify,Drive: 2026-breach-impact-study-dbir.pdf
+general_enisa_2026_01.pdf,pdf,general,2026,https://www.enisa.europa.eu/sites/default/files/2026-09/ENISA%20Threat%20Landscape%202026_Final.pdf,CC BY 4.0,Drive: ENISA Threat Landscape 2026_Final.pdf
+general_enisa_2026_02.pdf,pdf,general,2026,https://www.enisa.europa.eu/publications,verify (exact page),Drive: 2026 Report on the State of Cybersecurity in the Union - FINAL.pdf
+general_enisa_2026_03.pdf,pdf,general,verify,https://www.enisa.europa.eu/publications,verify (exact page),Drive: ENISA_Technical_implementation_guidance_on_cybersecurity_risk_management_measures_version_1.0.pdf
+edge_device_enisa_2026_01.pdf,pdf,edge_device,verify,https://www.enisa.europa.eu/publications,verify (exact page),Drive: ENISA_firewall_market.pdf; weak fit for edge_device

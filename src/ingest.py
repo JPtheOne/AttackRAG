@@ -42,6 +42,9 @@ MIN_FORMATS = 4
 MIN_CATEGORIES = 10
 ALLOWED_YEARS = (2025, 2026)
 
+# Values of the `year` column that mean "not confirmed yet"
+UNKNOWN_YEARS = ("", "verify", "unknown")
+
 CVE_PATTERN = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 TECHNIQUE_PATTERN = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
 
@@ -117,14 +120,15 @@ def manifest_metadata(row: dict[str, str]) -> dict[str, Any]:
     """Build the metadata shared by every chunk of one document.
 
     Takes category, year (as int), url and license from the manifest row.
-    Omits a key when its value is empty, as the contract requires.
+    Omits a key when its value is empty, as the contract requires. A year still
+    marked "verify" or "unknown" is omitted too.
     """
     metadata: dict[str, Any] = {}
     for key in ("category", "url", "license"):
         if row.get(key):
             metadata[key] = row[key]
     year = row.get("year", "")
-    if year:
+    if year.lower() not in UNKNOWN_YEARS:
         if not year.isdigit():
             raise ValueError(f"Invalid year {year!r} for {row.get('file')} in the manifest")
         metadata["year"] = int(year)

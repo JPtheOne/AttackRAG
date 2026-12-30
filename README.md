@@ -17,6 +17,7 @@ AttackRAG/
 │   ├── __init__.py
 │   ├── models.py            # shared data contract: Chunk, RetrievedChunk
 │   ├── ingest.py            # Member 1: parsing, metadata extraction, chunking
+│   ├── sync.py              # Member 1: updates the corpus from Google Drive
 │   ├── indexer.py           # Member 2: embeddings, FAISS index, BM25 index
 │   ├── retriever.py         # Member 2: hybrid search, RRF, reranking
 │   ├── guardrails.py        # Member 3: prompts, citations, indirect injection defense, refusals
@@ -92,6 +93,19 @@ pip install -r requirements.txt
 Models: the embedding model (and the reranker, if used) is downloaded automatically from Hugging Face the first time it runs and cached locally, typically under `~/.cache/huggingface`. Candidate models include `BAAI/bge-small-en-v1.5` for embeddings and `cross-encoder/ms-marco-MiniLM-L-6-v2` for reranking. The final choice must be justified in the defense.
 
 LLM access: set the API key for the chosen provider as an environment variable (for example `export LLM_API_KEY="..."`). Never commit keys. Add `.env` to `.gitignore` if you use one.
+
+## Updating the corpus
+
+The documents and the current manifest live in a shared Google Drive folder. To bring your local copy up to date:
+
+```bash
+python -m src.sync              # download and re-chunk only what changed
+python -m src.sync --dry-run    # show what would change, write nothing
+```
+
+This replaces `data/manifest.csv` with the Drive version, so edit the manifest **in Drive**, not locally. It then updates `data/raw/` and `index/chunks.jsonl`. When it reports that the chunks changed, rebuild the indexes.
+
+To add a document, upload it directly to the folder (not a subfolder) and add a manifest row. The script finds the file through the optional `drive_id` column, a `Drive: <file name>;` entry in `notes`, or the `file` value. If the optional `sha256` column is filled in, the file must match it, so update it when you replace a file. `--export-manifest filled.csv` writes a manifest with both columns filled in.
 
 ## Usage (planned)
 
